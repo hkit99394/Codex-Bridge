@@ -1,0 +1,49 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Node / TypeScript
+node_modules/
+.pnpm-store/
+.npm/
+.yarn/
+.turbo/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Local databases / runtime state
+*.db
+*.sqlite
+*.sqlite3
+*.pid
+*.pid.lock
+
+# Temp / caches
+tmp/
+.tmp/
+.cache/
+
+# Test outputs
+playwright-report/
+test-results/
+
+# Misc generated local files
+*.swp
+*.swo
