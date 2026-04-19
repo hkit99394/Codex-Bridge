@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "baseUrl": ".",
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
@@ -12,6 +13,14 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "allowSyntheticDefaultImports": true
+    "allowSyntheticDefaultImports": true,
+    "paths": {
+      "@codex-bridge/codex-runtime": [
+        "packages/codex-runtime/src/index.ts"
+      ],
+      "@codex-bridge/domain": [
+        "packages/domain/src/index.ts"
+      ]
+    }
   }
 }

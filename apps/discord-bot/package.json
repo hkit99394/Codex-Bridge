@@ -1,0 +1,12 @@
+{
+  "name": "@codex-bridge/discord-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@codex-bridge/domain": "0.1.0",
+    "discord.js": "^14.23.2"
+  }
+}

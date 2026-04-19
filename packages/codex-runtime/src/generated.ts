@@ -319,6 +319,26 @@ export type ExecCommandApprovalResponse = {
 
 export type ApplyPatchApprovalResponse = ExecCommandApprovalResponse;
 
+export type PermissionsRequestApprovalResponse = {
+  permissions: Record<string, unknown>;
+  scope: "turn" | "session";
+};
+
+export type ToolRequestUserInputResponse = {
+  answers: Record<string, { answers: string[] }>;
+};
+
+export type McpServerElicitationRequestResponse = {
+  action: "accept" | "decline" | "cancel";
+  content: Record<string, unknown> | null;
+  _meta: Record<string, unknown> | null;
+};
+
+export type DynamicToolCallResponse = {
+  contentItems: unknown[];
+  success: boolean;
+};
+
 export type ServerRequest =
   | {
       method: "item/commandExecution/requestApproval";
@@ -368,12 +388,76 @@ export type ServerRequest =
       };
     }
   | {
-      method:
-        | "item/permissions/requestApproval"
-        | "item/tool/requestUserInput"
-        | "mcpServer/elicitation/request"
-        | "item/tool/call"
-        | "account/chatgptAuthTokens/refresh";
+      method: "item/permissions/requestApproval";
       id: RequestId;
-      params: unknown;
+      params: {
+        threadId: string;
+        turnId: string;
+        itemId: string;
+        reason: string | null;
+        permissions: Record<string, unknown>;
+      };
+    }
+  | {
+      method: "item/tool/requestUserInput";
+      id: RequestId;
+      params: {
+        threadId: string;
+        turnId: string;
+        itemId: string;
+        questions: Array<{
+          id: string;
+          header: string;
+          question: string;
+          isOther: boolean;
+          isSecret: boolean;
+          options: Array<{
+            label: string;
+            description: string;
+          }> | null;
+        }>;
+      };
+    }
+  | {
+      method: "mcpServer/elicitation/request";
+      id: RequestId;
+      params:
+        | {
+            threadId: string;
+            turnId: string | null;
+            serverName: string;
+            mode: "form";
+            _meta: Record<string, unknown> | null;
+            message: string;
+            requestedSchema: Record<string, unknown>;
+          }
+        | {
+            threadId: string;
+            turnId: string | null;
+            serverName: string;
+            mode: "url";
+            _meta: Record<string, unknown> | null;
+            message: string;
+            url: string;
+            elicitationId: string;
+          };
+    }
+  | {
+      method: "item/tool/call";
+      id: RequestId;
+      params: {
+        threadId: string;
+        turnId: string;
+        callId: string;
+        tool: string;
+        arguments: unknown;
+      };
+    }
+  | {
+      method: "account/chatgptAuthTokens/refresh";
+      id: RequestId;
+      params: {
+        reason: string;
+        previousAccountId?: string | null;
+      };
     };

@@ -8,10 +8,13 @@ import type {
   ApplyPatchApprovalResponse,
   ClientNotification,
   CommandExecutionRequestApprovalResponse,
+  DynamicToolCallResponse,
   ExecCommandApprovalResponse,
   FileChangeRequestApprovalResponse,
   InitializeParams,
   InitializeResponse,
+  McpServerElicitationRequestResponse,
+  PermissionsRequestApprovalResponse,
   RequestId,
   ServerNotification,
   ServerRequest,
@@ -30,6 +33,7 @@ import type {
   TurnInterruptResponse,
   TurnStartParams,
   TurnStartResponse,
+  ToolRequestUserInputResponse,
 } from "./generated.js";
 import {
   isJsonRpcErrorResponse,
@@ -52,6 +56,19 @@ export type CodexAppServerClientOptions = {
   approvalMode?: ApprovalMode;
 };
 
+export type ApprovalResponsePayload =
+  | ApplyPatchApprovalResponse
+  | ExecCommandApprovalResponse
+  | CommandExecutionRequestApprovalResponse
+  | FileChangeRequestApprovalResponse
+  | PermissionsRequestApprovalResponse
+  | ToolRequestUserInputResponse
+  | McpServerElicitationRequestResponse
+  | DynamicToolCallResponse
+  | Record<string, never>;
+
+export type ServerRequestEnvelope = ServerRequest;
+
 type PendingRequest = {
   method: string;
   resolve: (value: unknown) => void;
@@ -71,6 +88,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   private process: ChildProcessWithoutNullStreams | null = null;
   private stdoutReader: Interface | null = null;
   private readonly pendingRequests = new Map<RequestId, PendingRequest>();
+  private readonly pendingServerRequests = new Set<RequestId>();
   private nextId = 0;
 
   constructor(private readonly options: CodexAppServerClientOptions = {}) {
@@ -78,8 +96,12 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   }
 
   async start(): Promise<void> {
-    if (this.process) {
+    if (isChildProcessUsable(this.process)) {
       return;
+    }
+
+    if (this.process) {
+      this.cleanup(new Error("Discarding stale Codex App Server process state before restart"));
     }
 
     const command = this.options.codexCommand ?? "codex";
@@ -99,7 +121,9 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     });
 
     this.stdoutReader.on("line", (line) => {
-      void this.handleStdoutLine(line);
+      void this.handleStdoutLine(line).catch((error) => {
+        this.cleanup(asError(error, "Codex App Server stdout handling failed"));
+      });
     });
 
     child.stderr.setEncoding("utf8");
@@ -123,8 +147,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     }
 
     const child = this.process;
-    this.stdoutReader?.close();
-    this.stdoutReader = null;
+    this.closeStdoutReader();
     this.process = null;
     child.kill("SIGTERM");
   }
@@ -195,6 +218,34 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     });
   }
 
+  async respondToServerRequest(id: RequestId, result: ApprovalResponsePayload): Promise<void> {
+    if (!this.pendingServerRequests.has(id)) {
+      throw new Error(`Unknown or already-resolved server request: ${String(id)}`);
+    }
+
+    await this.sendMessage({
+      id,
+      result,
+    });
+    this.pendingServerRequests.delete(id);
+  }
+
+  async rejectServerRequest(id: RequestId, code: number, message: string, data?: unknown): Promise<void> {
+    if (!this.pendingServerRequests.has(id)) {
+      throw new Error(`Unknown or already-resolved server request: ${String(id)}`);
+    }
+
+    await this.sendMessage({
+      id,
+      error: {
+        code,
+        message,
+        data,
+      },
+    });
+    this.pendingServerRequests.delete(id);
+  }
+
   private async request<TParams, TResult>(method: string, params: TParams): Promise<TResult> {
     const message: JsonRpcRequest = {
       id: this.makeRequestId(),
@@ -220,7 +271,9 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     await this.sendMessage(notification as JsonRpcNotification);
   }
 
-  private async sendMessage(message: JsonRpcRequest | JsonRpcNotification | JsonRpcSuccessResponse): Promise<void> {
+  private async sendMessage(
+    message: JsonRpcRequest | JsonRpcNotification | JsonRpcSuccessResponse | JsonRpcErrorResponse,
+  ): Promise<void> {
     const child = this.assertRunning();
     const payload = JSON.stringify(message);
 
@@ -290,21 +343,37 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
 
   private async handleServerRequest(message: JsonRpcRequest): Promise<void> {
     const request = message as unknown as ServerRequest;
+    this.pendingServerRequests.add(request.id);
     this.emit("serverRequest", request);
 
-    const result = this.defaultServerRequestResult(request);
-    await this.sendMessage({
-      id: request.id,
-      result,
-    });
+    if (request.method === "account/chatgptAuthTokens/refresh") {
+      await this.rejectServerRequest(
+        request.id,
+        -32601,
+        "CodexBridge does not support ChatGPT auth token refresh requests",
+      );
+      return;
+    }
+
+    if (this.options.approvalMode !== undefined || this.shouldAutoResolveRequest(request)) {
+      const result = this.defaultServerRequestResult(request);
+      await this.respondToServerRequest(request.id, result);
+    }
   }
 
-  private defaultServerRequestResult(request: ServerRequest):
-    | ApplyPatchApprovalResponse
-    | ExecCommandApprovalResponse
-    | CommandExecutionRequestApprovalResponse
-    | FileChangeRequestApprovalResponse
-    | Record<string, never> {
+  private shouldAutoResolveRequest(request: ServerRequest): boolean {
+    switch (request.method) {
+      case "item/commandExecution/requestApproval":
+      case "item/fileChange/requestApproval":
+      case "execCommandApproval":
+      case "applyPatchApproval":
+        return this.options.approvalMode !== undefined;
+      default:
+        return false;
+    }
+  }
+
+  private defaultServerRequestResult(request: ServerRequest): ApprovalResponsePayload {
     const approvalMode = this.options.approvalMode ?? "deny";
 
     switch (request.method) {
@@ -325,9 +394,25 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
           decision: approvalMode === "approve-session" ? "approved_for_session" : approvalMode === "approve-once" ? "approved" : "denied",
         };
       case "item/permissions/requestApproval":
+        return {
+          permissions: {},
+          scope: "turn",
+        };
       case "item/tool/requestUserInput":
+        return {
+          answers: {},
+        };
       case "mcpServer/elicitation/request":
+        return {
+          action: "decline",
+          content: null,
+          _meta: null,
+        };
       case "item/tool/call":
+        return {
+          contentItems: [],
+          success: false,
+        };
       case "account/chatgptAuthTokens/refresh":
         return {};
       default:
@@ -358,7 +443,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   }
 
   private assertRunning(): ChildProcessWithoutNullStreams {
-    if (!this.process) {
+    if (!isChildProcessUsable(this.process)) {
+      if (this.process) {
+        this.cleanup(new Error("Codex App Server process is no longer running"));
+      }
       throw new Error("Codex App Server is not running");
     }
 
@@ -371,9 +459,35 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   }
 
   private cleanup(error: Error): void {
+    this.closeStdoutReader();
+    this.process = null;
+
     for (const pending of this.pendingRequests.values()) {
       pending.reject(error);
     }
     this.pendingRequests.clear();
+    this.pendingServerRequests.clear();
   }
+
+  private closeStdoutReader(): void {
+    this.stdoutReader?.removeAllListeners();
+    this.stdoutReader?.close();
+    this.stdoutReader = null;
+  }
+}
+
+function isChildProcessUsable(
+  child: ChildProcessWithoutNullStreams | null,
+): child is ChildProcessWithoutNullStreams {
+  return Boolean(
+    child &&
+      child.exitCode === null &&
+      child.signalCode === null &&
+      !child.stdin.destroyed &&
+      !child.stdout.destroyed,
+  );
+}
+
+function asError(error: unknown, fallbackMessage: string): Error {
+  return error instanceof Error ? error : new Error(`${fallbackMessage}: ${String(error)}`);
 }
