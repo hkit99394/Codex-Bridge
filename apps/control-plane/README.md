@@ -37,6 +37,14 @@ Optional environment variables:
 - `CODEX_BRIDGE_HOST`
 - `CODEX_BRIDGE_PORT`
 - `CODEX_BRIDGE_STATE_PATH`
+- `CODEX_BRIDGE_CODEX_COMMAND`
+  - optional absolute path to the `codex` executable when `codex` is not on your shell `PATH`
+
+Example on macOS if Codex is installed from the app bundle:
+
+```bash
+export CODEX_BRIDGE_CODEX_COMMAND='/Applications/Codex.app/Contents/Resources/codex'
+```
 
 ## Routes
 
@@ -75,3 +83,4 @@ curl -s -X POST http://127.0.0.1:8787/sessions \
 - The service starts and validates its Codex runtime connection on boot.
 - Creating sessions or turns will cause Codex to write session state under `~/.codex`, so fully sandboxed environments may need elevated execution.
 - The current persistence layer is JSON-file-backed for fast iteration. PostgreSQL is still the intended long-term store.
+- If startup fails with `spawn codex ENOENT`, set `CODEX_BRIDGE_CODEX_COMMAND` to the full path of your Codex binary.

@@ -137,16 +137,26 @@ type SessionRuntimeBinding = {
   needsResume: boolean;
 };
 
+export type RuntimeManagerOptions = {
+  codexCommand?: string;
+};
+
 export class RuntimeManager {
-  private readonly client = new CodexAppServerClient({
-    approvalMode: undefined,
-  });
+  private readonly client: CodexAppServerClient;
 
   private started = false;
   private readonly threadToBinding = new Map<string, SessionRuntimeBinding>();
   private workChain: Promise<void> = Promise.resolve();
 
-  constructor(private readonly store: FileStateStore) {
+  constructor(
+    private readonly store: FileStateStore,
+    options: RuntimeManagerOptions = {},
+  ) {
+    this.client = new CodexAppServerClient({
+      approvalMode: undefined,
+      codexCommand: options.codexCommand,
+    });
+
     this.client.on("notification", (notification) => {
       void this.enqueueWork(() => this.handleNotification(notification)).catch((error) => {
         logRuntimeError("Control-plane notification handling failed", error);

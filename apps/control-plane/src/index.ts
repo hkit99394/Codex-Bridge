@@ -10,13 +10,16 @@ const port = Number(process.env.CODEX_BRIDGE_PORT ?? "8787");
 const statePath = resolve(
   process.env.CODEX_BRIDGE_STATE_PATH ?? ".tmp/codex-bridge/control-plane-state.json",
 );
+const codexCommand = process.env.CODEX_BRIDGE_CODEX_COMMAND;
 
 async function main(): Promise<void> {
   await mkdir(dirname(statePath), { recursive: true });
   const store = new FileStateStore(statePath);
   await store.load();
 
-  const runtime = new RuntimeManager(store);
+  const runtime = new RuntimeManager(store, {
+    codexCommand,
+  });
   await runtime.initialize();
 
   const server = createServer(async (request, response) => {
