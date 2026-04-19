@@ -1,0 +1,23 @@
+{
+  "name": "codex-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CodexBridge local runtime and Discord integration workspace",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "codex:harness": "npm run build --silent && node packages/codex-runtime/dist/harness.js",
+    "control-plane": "npm run build --silent && node apps/control-plane/dist/index.js",
+    "discord-bot": "npm run build --silent && node apps/discord-bot/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

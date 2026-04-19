@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/codex-runtime"
+    },
+    {
+      "path": "./packages/domain"
+    },
+    {
+      "path": "./apps/control-plane"
+    },
+    {
+      "path": "./apps/discord-bot"
+    }
+  ]
+}
